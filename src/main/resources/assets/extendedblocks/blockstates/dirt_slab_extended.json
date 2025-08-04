@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "extendedblocks:block/dirt_slab_extended"
+    },
+    "type=top": {
+      "model": "extendedblocks:block/dirt_slab_extended_top"
+    },
+    "type=double": {
+      "model": "minecraft:block/dirt"
+    }
+  }
+}

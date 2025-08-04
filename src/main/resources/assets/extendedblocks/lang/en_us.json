@@ -1,0 +1,12 @@
+{
+  "itemGroup.extendedblocks.example_tab": "Extended Blocks",
+  
+  "block.extendedblocks.stone_slab_extended": "Stone Slab",
+  "block.extendedblocks.stone_stairs_extended": "Stone Stairs",
+  "block.extendedblocks.dirt_slab_extended": "Dirt Slab",
+  "block.extendedblocks.dirt_stairs_extended": "Dirt Stairs",
+  "block.extendedblocks.cobblestone_slab_extended": "Cobblestone Slab",
+  "block.extendedblocks.cobblestone_stairs_extended": "Cobblestone Stairs",
+  "block.extendedblocks.glass_slab_extended": "Glass Slab",
+  "block.extendedblocks.glass_stairs_extended": "Glass Stairs"
+}

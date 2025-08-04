@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "extendedblocks:block/stone_slab_extended"
+    },
+    "type=top": {
+      "model": "extendedblocks:block/stone_slab_extended_top"
+    },
+    "type=double": {
+      "model": "minecraft:block/stone"
+    }
+  }
+}

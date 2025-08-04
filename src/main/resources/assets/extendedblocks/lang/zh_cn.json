@@ -1,0 +1,12 @@
+{
+  "itemGroup.extendedblocks.example_tab": "扩展方块",
+  
+  "block.extendedblocks.stone_slab_extended": "石头半砖",
+  "block.extendedblocks.stone_stairs_extended": "石头楼梯",
+  "block.extendedblocks.dirt_slab_extended": "泥土半砖",
+  "block.extendedblocks.dirt_stairs_extended": "泥土楼梯",
+  "block.extendedblocks.cobblestone_slab_extended": "圆石半砖",
+  "block.extendedblocks.cobblestone_stairs_extended": "圆石楼梯",
+  "block.extendedblocks.glass_slab_extended": "玻璃半砖",
+  "block.extendedblocks.glass_stairs_extended": "玻璃楼梯"
+}

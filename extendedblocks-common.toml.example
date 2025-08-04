@@ -1,0 +1,78 @@
+# Extended Blocks Mod Configuration
+
+[general]
+	# Whether to log the dirt block on common setup
+	logDirtBlock = true
+	# A magic number
+	# Range: 0 ~ 2147483647
+	magicNumber = 42
+	# What you want the introduction message to be for the magic number
+	magicNumberIntroduction = "The magic number is... "
+	# A list of items to log on common setup.
+	items = ["minecraft:iron_ingot"]
+	# A list of blocks to create slabs for. Format: 'namespace:block_name'
+	blocksForSlabs = [
+		"minecraft:stone",
+		"minecraft:dirt",
+		"minecraft:cobblestone",
+		"minecraft:glass",
+		"minecraft:sand",
+		"minecraft:gravel",
+		"minecraft:netherrack",
+		"minecraft:end_stone",
+		"minecraft:obsidian",
+		"minecraft:ice",
+		"minecraft:packed_ice",
+		"minecraft:blue_ice",
+		"minecraft:terracotta",
+		"minecraft:white_terracotta",
+		"minecraft:orange_terracotta",
+		"minecraft:magenta_terracotta",
+		"minecraft:light_blue_terracotta",
+		"minecraft:yellow_terracotta",
+		"minecraft:lime_terracotta",
+		"minecraft:pink_terracotta",
+		"minecraft:gray_terracotta",
+		"minecraft:light_gray_terracotta",
+		"minecraft:cyan_terracotta",
+		"minecraft:purple_terracotta",
+		"minecraft:blue_terracotta",
+		"minecraft:brown_terracotta",
+		"minecraft:green_terracotta",
+		"minecraft:red_terracotta",
+		"minecraft:black_terracotta"
+	]
+	# A list of blocks to create stairs for. Format: 'namespace:block_name'
+	blocksForStairs = [
+		"minecraft:stone",
+		"minecraft:dirt",
+		"minecraft:cobblestone",
+		"minecraft:glass",
+		"minecraft:sand",
+		"minecraft:gravel",
+		"minecraft:netherrack",
+		"minecraft:end_stone",
+		"minecraft:obsidian",
+		"minecraft:ice",
+		"minecraft:packed_ice",
+		"minecraft:blue_ice",
+		"minecraft:terracotta",
+		"minecraft:white_terracotta",
+		"minecraft:orange_terracotta",
+		"minecraft:magenta_terracotta",
+		"minecraft:light_blue_terracotta",
+		"minecraft:yellow_terracotta",
+		"minecraft:lime_terracotta",
+		"minecraft:pink_terracotta",
+		"minecraft:gray_terracotta",
+		"minecraft:light_gray_terracotta",
+		"minecraft:cyan_terracotta",
+		"minecraft:purple_terracotta",
+		"minecraft:blue_terracotta",
+		"minecraft:brown_terracotta",
+		"minecraft:green_terracotta",
+		"minecraft:red_terracotta",
+		"minecraft:black_terracotta"
+	]
+	# Whether to automatically enable the generated resource pack on game startup
+	autoEnableResourcePack = true
