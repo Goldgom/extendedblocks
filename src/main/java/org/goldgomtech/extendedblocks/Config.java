@@ -46,6 +46,10 @@ public class Config
             .comment("Whether to automatically copy the generated datapack to all existing worlds")
             .define("autoCopyDatapackToWorlds", true);
 
+    private static final ForgeConfigSpec.BooleanValue AUTO_GENERATE_RESOURCE_PACK = BUILDER
+            .comment("Whether to automatically generate resource packs and datapacks")
+            .define("autoGenerateResourcePack", true);
+
     static final ForgeConfigSpec SPEC = BUILDER.build();
 
     public static boolean logDirtBlock;
@@ -54,6 +58,7 @@ public class Config
     public static Set<Item> items;
     public static boolean autoEnableResourcePack;
     public static boolean autoCopyDatapackToWorlds;
+    public static boolean autoGenerateResourcePack;
 
     private static boolean validateItemName(final Object obj)
     {
@@ -74,5 +79,6 @@ public class Config
                 
         autoEnableResourcePack = AUTO_ENABLE_RESOURCE_PACK.get();
         autoCopyDatapackToWorlds = AUTO_COPY_DATAPACK_TO_WORLDS.get();
+        autoGenerateResourcePack = AUTO_GENERATE_RESOURCE_PACK.get();
     }
 }

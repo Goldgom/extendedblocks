@@ -163,10 +163,7 @@ public class PackGeneratorHelper {
         Files.writeString(RESOURCE_PACK_TEMP.resolve("assets/extendedblocks/models/block/" + name + "_side.json"), 
                          GSON.toJson(ironBarSide));
         
-        // iron bar side alt
-        JsonObject ironBarSideAlt = createIronBarSideAltModel(texture);
-        Files.writeString(RESOURCE_PACK_TEMP.resolve("assets/extendedblocks/models/block/" + name + "_side_alt.json"), 
-                         GSON.toJson(ironBarSideAlt));
+        // 不再生成 side_alt 模型，避免在拐角处出现多余的连接面
     }
     
     public static void generateButtonModels(String name) throws IOException {
@@ -838,17 +835,18 @@ public class PackGeneratorHelper {
         return model;
     }
     
-    private static JsonObject createIronBarSideAltModel(String texture) {
-        JsonObject model = new JsonObject();
-        model.addProperty("parent", "minecraft:block/iron_bars_side_alt");
-        
-        JsonObject textures = new JsonObject();
-        textures.addProperty("bars", texture);
-        textures.addProperty("edge", texture);
-        model.add("textures", textures);
-        
-        return model;
-    }
+    // 不再使用的方法 - 为了避免在拐角处出现多余的连接面而停用
+    // private static JsonObject createIronBarSideAltModel(String texture) {
+    //     JsonObject model = new JsonObject();
+    //     model.addProperty("parent", "minecraft:block/iron_bars_side_alt");
+    //     
+    //     JsonObject textures = new JsonObject();
+    //     textures.addProperty("bars", texture);
+    //     textures.addProperty("edge", texture);
+    //     model.add("textures", textures);
+    //     
+    //     return model;
+    // }
     
     private static JsonObject createButtonModel(String texture, boolean pressed) {
         JsonObject model = new JsonObject();

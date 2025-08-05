@@ -395,6 +395,11 @@ public class DataAndResourcePackGenerator {
                             // 复制新的数据包
                             copyRecursively(DATA_PACK_TEMP, targetDatapack);
                             
+                            // 创建版本文件以跟踪数据包版本
+                            String currentConfigHash = generateConfigHash();
+                            Path versionFile = targetDatapack.resolve(".version");
+                            Files.writeString(versionFile, currentConfigHash);
+                            
                             Extendedblocks.LOGGER.info("数据包已复制到存档: {}", worldDir.getFileName());
                             
                         } catch (IOException e) {
@@ -403,6 +408,63 @@ public class DataAndResourcePackGenerator {
                     });
         } catch (IOException e) {
             Extendedblocks.LOGGER.error("列出存档目录时出错", e);
+        }
+    }
+    
+    /**
+     * 将数据包复制到指定的世界
+     * @param worldName 世界名称（用于客户端的相对路径）
+     */
+    public static void copyDataPackToWorld(String worldName) {
+        Path worldDir = Paths.get("saves").resolve(worldName);
+        copyDataPackToWorldPath(worldDir, worldName);
+    }
+    
+    /**
+     * 将数据包复制到指定路径的世界
+     * @param worldPath 世界的绝对路径
+     * @param worldName 世界名称（用于日志）
+     */
+    public static void copyDataPackToWorldPath(Path worldPath, String worldName) {
+        if (!Config.autoCopyDatapackToWorlds) {
+            Extendedblocks.LOGGER.debug("Auto-copy datapack to worlds is disabled, skipping copy to world: {}", worldName);
+            return;
+        }
+        
+        if (!Files.exists(DATA_PACK_TEMP)) {
+            Extendedblocks.LOGGER.warn("Generated datapack not found, cannot copy to world: {}", worldName);
+            return;
+        }
+        
+        if (!Files.exists(worldPath)) {
+            Extendedblocks.LOGGER.warn("World directory not found: {}", worldPath);
+            return;
+        }
+        
+        try {
+            Path datapacksDir = worldPath.resolve("datapacks");
+            Path targetDatapack = datapacksDir.resolve("ExtendedBlocks_Generated");
+            
+            // 确保 datapacks 目录存在
+            Files.createDirectories(datapacksDir);
+            
+            // 删除旧的数据包
+            if (Files.exists(targetDatapack)) {
+                deleteRecursively(targetDatapack);
+            }
+            
+            // 复制新的数据包
+            copyRecursively(DATA_PACK_TEMP, targetDatapack);
+            
+            // 创建版本文件以跟踪数据包版本
+            String currentConfigHash = generateConfigHash();
+            Path versionFile = targetDatapack.resolve(".version");
+            Files.writeString(versionFile, currentConfigHash);
+            
+            Extendedblocks.LOGGER.info("数据包已复制到世界: {} (路径: {})", worldName, worldPath);
+            
+        } catch (IOException e) {
+            Extendedblocks.LOGGER.error("复制数据包到世界 {} 时出错", worldName, e);
         }
     }
     
@@ -697,7 +759,7 @@ public class DataAndResourcePackGenerator {
         postPart.add("apply", postModel);
         multipart.add(postPart);
         
-        // 栏杆连接面
+        // 栏杆连接面 - 每个方向只添加一个侧面模型
         String[] directions = {"north", "south", "east", "west"};
         for (String direction : directions) {
             JsonObject sidePart = new JsonObject();
@@ -716,18 +778,8 @@ public class DataAndResourcePackGenerator {
             };
             if (yRot != 0) sideModel.addProperty("y", yRot);
             
-            // 栏杆还需要添加一个替代的侧面连接
-            JsonObject sidePart2 = new JsonObject();
-            sidePart2.add("when", when);
-            JsonObject sideModel2 = new JsonObject();
-            sideModel2.addProperty("model", "extendedblocks:block/" + name + "_side_alt");
-            if (yRot != 0) sideModel2.addProperty("y", yRot);
-            
             sidePart.add("apply", sideModel);
             multipart.add(sidePart);
-            
-            sidePart2.add("apply", sideModel2);
-            multipart.add(sidePart2);
         }
         
         blockstate.add("multipart", multipart);

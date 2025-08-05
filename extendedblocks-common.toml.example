@@ -74,5 +74,7 @@
 		"minecraft:red_terracotta",
 		"minecraft:black_terracotta"
 	]
+	# Whether to automatically generate resource packs and datapacks
+	autoGenerateResourcePack = true
 	# Whether to automatically enable the generated resource pack on game startup
 	autoEnableResourcePack = true

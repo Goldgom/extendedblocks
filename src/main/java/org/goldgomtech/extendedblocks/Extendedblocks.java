@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.BlockItem;
@@ -23,6 +24,7 @@ import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.event.server.ServerStartingEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -124,7 +126,7 @@ public class Extendedblocks {
     public static void markResourcePackGenerationStarted() {
         resourcePackGenerationStarted = true;
         resourcePackGenerated = false;
-        LOGGER.info("Resource pack generation started");
+        LOGGER.info("Resource pack generation started and status reset");
     }
     
     /**
@@ -132,7 +134,7 @@ public class Extendedblocks {
      */
     public static void markResourcePackGenerated() {
         resourcePackGenerated = true;
-        LOGGER.info("Resource pack generation completed");
+        LOGGER.info("Resource pack generation completed and marked as finished");
     }
     
     /**
@@ -148,10 +150,181 @@ public class Extendedblocks {
     public static boolean isResourcePackGenerationStarted() {
         return resourcePackGenerationStarted;
     }
+    
+    /**
+     * 启用并重新加载生成的资源包
+     */
+    public static void enableAndReloadResourcePack() {
+        try {
+            // 验证资源包文件是否存在
+            Path packMetaFile = Paths.get("resourcepacks/ExtendedBlocks_Generated/pack.mcmeta");
+            if (!Files.exists(packMetaFile)) {
+                LOGGER.warn("Resource pack pack.mcmeta not found, resource pack may not be complete");
+                return;
+            }
+            
+            LOGGER.info("Checking if resource pack needs to be enabled and reloaded...");
+            
+            // 获取Minecraft实例
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft == null) {
+                LOGGER.warn("Minecraft instance not available, cannot enable resource pack automatically");
+                // 如果Minecraft实例不可用，创建标记文件供客户端事件处理
+                Path enableFlagFile = Paths.get("resourcepacks/ExtendedBlocks_Generated/.auto_enable");
+                Files.createDirectories(enableFlagFile.getParent());
+                Files.writeString(enableFlagFile, "auto-enable\n");
+                LOGGER.info("Created auto-enable flag file for later processing");
+                return;
+            }
+            
+            // 检查资源包仓库是否可用
+            if (minecraft.getResourcePackRepository() == null) {
+                LOGGER.warn("Resource pack repository not available, creating flag file for later processing");
+                Path enableFlagFile = Paths.get("resourcepacks/ExtendedBlocks_Generated/.auto_enable");
+                Files.createDirectories(enableFlagFile.getParent());
+                Files.writeString(enableFlagFile, "auto-enable\n");
+                return;
+            }
+            
+            // 检查资源包版本是否发生变化
+            Path packDir = Paths.get("resourcepacks/ExtendedBlocks_Generated");
+            Path versionFile = packDir.resolve(".version");
+            String currentConfigHash = generateConfigHash();
+            
+            boolean needsReload = false;
+            String savedVersion = "";
+            
+            if (Files.exists(versionFile)) {
+                savedVersion = Files.readString(versionFile).trim();
+            }
+            
+            // 如果版本不匹配，说明资源包有改动，需要重新加载
+            if (!currentConfigHash.equals(savedVersion)) {
+                LOGGER.info("Resource pack has changes (current: {}, saved: {}), reload needed", currentConfigHash, savedVersion);
+                needsReload = true;
+            } else {
+                LOGGER.info("Resource pack version unchanged, checking if it's already enabled...");
+            }
+            
+            // 重新扫描资源包目录
+            minecraft.getResourcePackRepository().reload();
+            
+            String packId = "file/ExtendedBlocks_Generated";
+            
+            // 检查资源包是否被识别
+            if (minecraft.getResourcePackRepository().getPack(packId) == null) {
+                LOGGER.warn("Generated resource pack not found in repository: {}", packId);
+                // 创建标记文件供后续处理
+                Path enableFlagFile = Paths.get("resourcepacks/ExtendedBlocks_Generated/.auto_enable");
+                Files.createDirectories(enableFlagFile.getParent());
+                Files.writeString(enableFlagFile, "auto-enable\n");
+                return;
+            }
+            
+            // 获取当前启用的资源包列表
+            java.util.List<String> selectedPacks = new java.util.ArrayList<>(minecraft.options.resourcePacks);
+            
+            // 检查资源包是否已启用
+            boolean isEnabled = selectedPacks.contains(packId);
+            
+            // 如果资源包还没有被启用，则添加它
+            if (!isEnabled) {
+                selectedPacks.add(packId);
+                minecraft.options.resourcePacks = selectedPacks;
+                minecraft.options.save();
+                needsReload = true; // 新启用资源包时需要重新加载
+                LOGGER.info("Successfully enabled Extended Blocks resource pack: {}", packId);
+            } else {
+                LOGGER.info("Resource pack already enabled: {}", packId);
+            }
+            
+            // 只有在需要时才重新加载资源包
+            if (needsReload) {
+                LOGGER.info("Reloading resource pack due to changes or new enablement...");
+                // 使用延迟确保资源包配置已经保存并被识别
+                new Thread(() -> {
+                    try {
+                        Thread.sleep(1000); // 增加等待时间确保配置完全保存
+                        
+                        // 再次验证资源包是否在仓库中被识别
+                        Minecraft mc = Minecraft.getInstance();
+                        if (mc != null && mc.getResourcePackRepository() != null) {
+                            // 强制重新扫描资源包仓库
+                            mc.getResourcePackRepository().reload();
+                            Thread.sleep(500); // 等待扫描完成
+                            
+                            // 记录可用的资源包
+                            LOGGER.info("Available resource packs in repository: {}", 
+                                mc.getResourcePackRepository().getAvailablePacks().stream()
+                                    .map(pack -> pack.getId()).toList());
+                            
+                            if (mc.getResourcePackRepository().getPack(packId) != null) {
+                                // 验证资源包确实在启用列表中
+                                java.util.List<String> currentPacks = new java.util.ArrayList<>(mc.options.resourcePacks);
+                                if (currentPacks.contains(packId)) {
+                                    LOGGER.info("Resource pack verified in enabled list, proceeding with reload...");
+                                    LOGGER.info("Current enabled packs: {}", currentPacks);
+                                    
+                                    // 直接重新构建资源包并应用，而不是使用 reloadResourcePacks()
+                                    try {
+                                        // 获取所有可用的资源包
+                                        var availablePacks = mc.getResourcePackRepository().getAvailablePacks();
+                                        var packSelection = new java.util.ArrayList<net.minecraft.server.packs.repository.Pack>();
+                                        
+                                        // 添加启用的资源包到选中列表
+                                        for (String enabledPackId : currentPacks) {
+                                            var pack = mc.getResourcePackRepository().getPack(enabledPackId);
+                                            if (pack != null) {
+                                                packSelection.add(pack);
+                                                LOGGER.info("Added pack to selection: {}", enabledPackId);
+                                            } else {
+                                                LOGGER.warn("Enabled pack not found in repository: {}", enabledPackId);
+                                            }
+                                        }
+                                        
+                                        // 直接设置选中的资源包
+                                        mc.getResourcePackRepository().setSelected(packSelection.stream().map(pack -> pack.getId()).toList());
+                                        
+                                        // 选中完成后立即重新加载资源包
+                                        mc.reloadResourcePacks();
+                                        
+                                        LOGGER.info("Resource pack directly loaded and applied successfully");
+                                    } catch (Exception directLoadError) {
+                                        LOGGER.warn("Direct resource pack loading failed, falling back to reloadResourcePacks()", directLoadError);
+                                        mc.reloadResourcePacks();
+                                    }
+                                } else {
+                                    LOGGER.warn("Resource pack not found in enabled list after configuration save");
+                                }
+                            } else {
+                                LOGGER.warn("Resource pack not found in repository after reload");
+                            }
+                        }
+                    } catch (Exception e) {
+                        LOGGER.error("Error during delayed resource pack reload", e);
+                    }
+                }).start();
+            } else {
+                LOGGER.info("No reload needed - resource pack is up to date and enabled");
+            }
+            
+        } catch (Exception e) {
+            LOGGER.error("Error occurred while enabling and reloading resource pack", e);
+            // 发生错误时，创建标记文件供后续处理
+            try {
+                Path enableFlagFile = Paths.get("resourcepacks/ExtendedBlocks_Generated/.auto_enable");
+                Files.createDirectories(enableFlagFile.getParent());
+                Files.writeString(enableFlagFile, "auto-enable\n");
+                LOGGER.info("Created fallback auto-enable flag file due to error");
+            } catch (Exception flagError) {
+                LOGGER.error("Failed to create fallback flag file", flagError);
+            }
+        }
+    }
 
     private void commonSetup(final FMLCommonSetupEvent event) {
         // Some common setup code
-        LOGGER.info("HELLO FROM COMMON SETUP");
+        //LOGGER.info("HELLO FROM COMMON SETUP");
         LOGGER.info("DIRT BLOCK >> {}", ForgeRegistries.BLOCKS.getKey(Blocks.DIRT));
 
         if (Config.logDirtBlock)
@@ -166,9 +339,50 @@ public class Extendedblocks {
         
         // 在模组设置完成后生成运行时资源包和数据包
         event.enqueueWork(() -> {
+            // 检查是否启用了自动生成功能
+            if (!Config.autoGenerateResourcePack) {
+                LOGGER.info("Automatic resource pack generation is disabled in config, skipping generation");
+                return;
+            }
+            
             LOGGER.info("Starting to generate runtime resource pack and datapack...");
             markResourcePackGenerationStarted();
             DataAndResourcePackGenerator.generateAllPacks();
+            
+            // 启动后台线程等待资源包生成完成并启用
+            new Thread(() -> {
+                try {
+                    LOGGER.info("Waiting for resource pack generation to complete...");
+                    // 等待资源包生成完成
+                    for (int i = 0; i < 300; i++) { // 最多等待30秒
+                        Thread.sleep(100);
+                        if (isResourcePackGenerated()) {
+                            LOGGER.info("Resource pack generation completed, waiting additional time for file I/O...");
+                            // 额外等待确保所有文件都已写入磁盘
+                            Thread.sleep(1000);
+                            
+                            // 验证关键文件是否真正存在
+                            Path packMetaFile = Paths.get("resourcepacks/ExtendedBlocks_Generated/pack.mcmeta");
+                            if (Files.exists(packMetaFile)) {
+                                LOGGER.info("Resource pack files verified, enabling and reloading...");
+                                enableAndReloadResourcePack();
+                            } else {
+                                LOGGER.warn("Resource pack generation marked complete but files not found, retrying...");
+                                continue; // 继续等待
+                            }
+                            break;
+                        }
+                    }
+                    if (!isResourcePackGenerated()) {
+                        LOGGER.warn("Timeout waiting for resource pack generation to complete");
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    LOGGER.error("Resource pack enabling thread was interrupted", e);
+                } catch (Exception e) {
+                    LOGGER.error("Error occurred while waiting for resource pack generation", e);
+                }
+            }).start();
         });
         
     }
@@ -201,6 +415,138 @@ public class Extendedblocks {
         // Register our custom commands
         ItemInfoCommands.register(event.getDispatcher());
         LOGGER.info("Registered ExtendedBlocks commands");
+    }
+
+    @SubscribeEvent
+    public void onLevelLoad(LevelEvent.Load event) {
+        // 当世界加载时，检查是否需要复制数据包
+        // 同时支持客户端和服务端
+        var level = event.getLevel();
+        
+        if (level.isClientSide()) {
+            // 客户端逻辑：处理单人游戏世界
+            if (level instanceof net.minecraft.client.multiplayer.ClientLevel clientLevel) {
+                // 延迟处理，确保世界完全加载
+                new Thread(() -> {
+                    try {
+                        Thread.sleep(2000); // 等待世界完全加载
+                        checkAndCopyDatapackToCurrentWorld();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }, "ExtendedBlocks-DatapackCopy-Client").start();
+            }
+        } else {
+            // 服务端逻辑：处理专用服务器世界
+            if (level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+                // 延迟处理，确保世界完全加载
+                new Thread(() -> {
+                    try {
+                        Thread.sleep(2000); // 等待世界完全加载
+                        checkAndCopyDatapackToServerWorld(serverLevel);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }, "ExtendedBlocks-DatapackCopy-Server").start();
+            }
+        }
+    }
+    
+    /**
+     * 检查并将数据包复制到当前世界（如果需要的话）
+     */
+    private void checkAndCopyDatapackToCurrentWorld() {
+        try {
+            // 获取当前单人游戏的世界目录
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft == null || minecraft.getSingleplayerServer() == null) {
+                return; // 不是单人游戏
+            }
+            
+            var server = minecraft.getSingleplayerServer();
+            if (server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT) != null) {
+                Path worldPath = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT);
+                String worldName = worldPath.getFileName().toString();
+                
+                // 检查这个世界的datapacks目录中是否已经有我们的数据包
+                Path datapacksDir = worldPath.resolve("datapacks");
+                Path targetDatapack = datapacksDir.resolve("ExtendedBlocks_Generated");
+                
+                if (!Files.exists(targetDatapack)) {
+                    LOGGER.info("ExtendedBlocks datapack not found in world {}, copying...", worldName);
+                    DataAndResourcePackGenerator.copyDataPackToWorld(worldName);
+                } else {
+                    // 检查版本是否匹配
+                    Path versionFile = targetDatapack.resolve(".version");
+                    String currentConfigHash = generateConfigHash();
+                    
+                    if (Files.exists(versionFile)) {
+                        String savedVersion = Files.readString(versionFile).trim();
+                        if (!currentConfigHash.equals(savedVersion)) {
+                            LOGGER.info("ExtendedBlocks datapack version mismatch in world {}, updating...", worldName);
+                            DataAndResourcePackGenerator.copyDataPackToWorld(worldName);
+                        } else {
+                            LOGGER.debug("ExtendedBlocks datapack is up to date in world {}", worldName);
+                        }
+                    } else {
+                        // 没有版本文件，重新复制
+                        LOGGER.info("ExtendedBlocks datapack has no version info in world {}, updating...", worldName);
+                        DataAndResourcePackGenerator.copyDataPackToWorld(worldName);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            LOGGER.error("Error checking/copying datapack to current world", e);
+        }
+    }
+    
+    /**
+     * 检查并将数据包复制到服务端世界（如果需要的话）
+     */
+    private void checkAndCopyDatapackToServerWorld(net.minecraft.server.level.ServerLevel serverLevel) {
+        try {
+            // 获取服务端的世界目录
+            var server = serverLevel.getServer();
+            if (server == null) {
+                LOGGER.warn("Cannot get server instance for world: {}", serverLevel.dimension().location());
+                return;
+            }
+            
+            // 获取主世界的根目录（所有维度共享数据包）
+            Path worldPath = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT);
+            String worldName = worldPath.getFileName().toString();
+            
+            LOGGER.info("Checking datapack for server world: {}", worldName);
+            
+            // 检查这个世界的datapacks目录中是否已经有我们的数据包
+            Path datapacksDir = worldPath.resolve("datapacks");
+            Path targetDatapack = datapacksDir.resolve("ExtendedBlocks_Generated");
+            
+            if (!Files.exists(targetDatapack)) {
+                LOGGER.info("ExtendedBlocks datapack not found in server world {}, copying...", worldName);
+                DataAndResourcePackGenerator.copyDataPackToWorldPath(worldPath, worldName);
+            } else {
+                // 检查版本是否匹配
+                Path versionFile = targetDatapack.resolve(".version");
+                String currentConfigHash = generateConfigHash();
+                
+                if (Files.exists(versionFile)) {
+                    String savedVersion = Files.readString(versionFile).trim();
+                    if (!currentConfigHash.equals(savedVersion)) {
+                        LOGGER.info("ExtendedBlocks datapack version mismatch in server world {}, updating...", worldName);
+                        DataAndResourcePackGenerator.copyDataPackToWorldPath(worldPath, worldName);
+                    } else {
+                        LOGGER.debug("ExtendedBlocks datapack is up to date in server world {}", worldName);
+                    }
+                } else {
+                    // 没有版本文件，重新复制
+                    LOGGER.info("ExtendedBlocks datapack has no version info in server world {}, updating...", worldName);
+                    DataAndResourcePackGenerator.copyDataPackToWorldPath(worldPath, worldName);
+                }
+            }
+        } catch (Exception e) {
+            LOGGER.error("Error checking/copying datapack to server world", e);
+        }
     }
 
     // You can use EventBusSubscriber to automatically register all static methods in the class annotated with @SubscribeEvent
@@ -273,8 +619,54 @@ public class Extendedblocks {
                             // 删除标记文件，避免重复启用
                             Files.deleteIfExists(enableFlagFile);
                             
-                            // 重新加载资源包
-                            minecraft.reloadResourcePacks();
+                            // 延迟重新加载资源包以确保配置生效
+                            new Thread(() -> {
+                                try {
+                                    Thread.sleep(1000); // 增加等待时间确保配置完全保存
+                                    
+                                    // 再次验证资源包配置
+                                    Minecraft mc = Minecraft.getInstance();
+                                    if (mc != null && mc.getResourcePackRepository() != null) {
+                                        mc.getResourcePackRepository().reload();
+                                        Thread.sleep(500);
+                                        
+                                        if (mc.getResourcePackRepository().getPack(packId) != null) {
+                                            java.util.List<String> currentPacks = new java.util.ArrayList<>(mc.options.resourcePacks);
+                                            if (currentPacks.contains(packId)) {
+                                                LOGGER.info("Auto-enabled resource pack verified, reloading...");
+                                                
+                                                // 尝试直接加载资源包
+                                                try {
+                                                    var availablePacks = mc.getResourcePackRepository().getAvailablePacks();
+                                                    var packSelection = new java.util.ArrayList<net.minecraft.server.packs.repository.Pack>();
+                                                    
+                                                    for (String enabledPackId : currentPacks) {
+                                                        var pack = mc.getResourcePackRepository().getPack(enabledPackId);
+                                                        if (pack != null) {
+                                                            packSelection.add(pack);
+                                                        }
+                                                    }
+                                                    
+                                                    mc.getResourcePackRepository().setSelected(packSelection.stream().map(pack -> pack.getId()).toList());
+                                                    
+                                                    // 选中完成后立即重新加载资源包
+                                                    mc.reloadResourcePacks();
+                                                    
+                                                    LOGGER.info("Resource pack directly applied after auto-enable");
+                                                } catch (Exception e) {
+                                                    LOGGER.warn("Direct loading failed, using reloadResourcePacks()", e);
+                                                    mc.reloadResourcePacks();
+                                                }
+                                                LOGGER.info("Resource pack reloaded successfully after auto-enable");
+                                            } else {
+                                                LOGGER.warn("Auto-enabled resource pack not in enabled list");
+                                            }
+                                        }
+                                    }
+                                } catch (Exception e) {
+                                    LOGGER.error("Error during delayed resource pack reload in auto-enable", e);
+                                }
+                            }).start();
                         } else {
                             // 如果已经启用，删除标记文件
                             Files.deleteIfExists(enableFlagFile);
@@ -319,6 +711,12 @@ public class Extendedblocks {
                 if (!currentConfigHash.equals(savedVersion)) {
                     LOGGER.info("Resource pack configuration changed, reloading...");
                     
+                    // 检查是否启用了自动生成功能
+                    if (!Config.autoGenerateResourcePack) {
+                        LOGGER.info("Automatic resource pack generation is disabled in config, skipping regeneration");
+                        return;
+                    }
+                    
                     // 触发资源包重新生成
                     new Thread(() -> {
                         try {
@@ -348,45 +746,33 @@ public class Extendedblocks {
                                 selectedPacks.add(packId);
                                 minecraft.options.resourcePacks = selectedPacks;
                                 minecraft.options.save();
-                                minecraft.reloadResourcePacks();
-                                LOGGER.info("Re-enabled existing resource pack: {}", packId);
+                                // 延迟重新加载以确保配置生效
+                                new Thread(() -> {
+                                    try {
+                                        Thread.sleep(1000);
+                                        Minecraft mc = Minecraft.getInstance();
+                                        if (mc != null && mc.getResourcePackRepository() != null) {
+                                            mc.getResourcePackRepository().reload();
+                                            Thread.sleep(500);
+                                            
+                                            if (mc.getResourcePackRepository().getPack(packId) != null) {
+                                                java.util.List<String> currentPacks = new java.util.ArrayList<>(mc.options.resourcePacks);
+                                                if (currentPacks.contains(packId)) {
+                                                    mc.reloadResourcePacks();
+                                                    LOGGER.info("Re-enabled existing resource pack with delayed reload: {}", packId);
+                                                }
+                                            }
+                                        }
+                                    } catch (Exception e) {
+                                        LOGGER.error("Error during delayed reload for existing pack", e);
+                                    }
+                                }).start();
                             }
                         }
                     }
                 }
             } catch (Exception e) {
                 LOGGER.error("Error occurred while checking resource pack version", e);
-            }
-        }
-        
-        /**
-         * 生成配置哈希值用于版本比较
-         */
-        private static String generateConfigHash() {
-            try {
-                StringBuilder configData = new StringBuilder();
-                
-                // 添加所有配置数据
-                configData.append("slabs:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getSlabBlocks().toString());
-                configData.append("stairs:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getStairBlocks().toString());
-                configData.append("walls:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getWallBlocks().toString());
-                configData.append("fences:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getFenceBlocks().toString());
-                configData.append("fence_gates:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getFenceGateBlocks().toString());
-                configData.append("pressure_plates:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getPressurePlateBlocks().toString());
-                configData.append("iron_bars:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getIronBarBlocks().toString());
-                configData.append("buttons:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getButtonBlocks().toString());
-                configData.append("trapdoors:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getTrapdoorBlocks().toString());
-                
-                // 添加配置选项
-                configData.append("auto_enable:").append(Config.autoEnableResourcePack);
-                configData.append("auto_copy_datapack:").append(Config.autoCopyDatapackToWorlds);
-                
-                // 计算哈希值
-                String data = configData.toString();
-                return String.valueOf(data.hashCode());
-            } catch (Exception e) {
-                LOGGER.error("Error generating config hash", e);
-                return "error";
             }
         }
         
@@ -399,7 +785,19 @@ public class Extendedblocks {
                 try {
                     Thread.sleep(100);
                     if (isResourcePackGenerated()) {
-                        LOGGER.info("Resource pack regeneration completed, reloading...");
+                        LOGGER.info("Resource pack regeneration completed, waiting for file I/O...");
+                        
+                        // 额外等待确保所有文件都已写入磁盘
+                        Thread.sleep(1000);
+                        
+                        // 验证关键文件是否真正存在
+                        Path packMetaFile = Paths.get("resourcepacks/ExtendedBlocks_Generated/pack.mcmeta");
+                        if (!Files.exists(packMetaFile)) {
+                            LOGGER.warn("Resource pack files not yet written, continuing to wait...");
+                            continue; // 继续等待
+                        }
+                        
+                        LOGGER.info("Resource pack files verified, reloading...");
                         
                         // 重新加载资源包
                         Minecraft minecraft = Minecraft.getInstance();
@@ -411,11 +809,56 @@ public class Extendedblocks {
                                 java.util.List<String> selectedPacks = new java.util.ArrayList<>(minecraft.options.resourcePacks);
                                 if (!selectedPacks.contains(packId)) {
                                     selectedPacks.add(packId);
+                                    minecraft.options.resourcePacks = selectedPacks;
+                                    minecraft.options.save();
                                 }
-                                minecraft.options.resourcePacks = selectedPacks;
-                                minecraft.options.save();
-                                minecraft.reloadResourcePacks();
-                                LOGGER.info("Resource pack reloaded successfully after regeneration");
+                                // 无论是否新启用，都要重新加载资源包以应用更改
+                                new Thread(() -> {
+                                    try {
+                                        Thread.sleep(1000); // 增加等待时间确保配置完全保存
+                                        
+                                        // 验证资源包配置后再重新加载
+                                        Minecraft mc = Minecraft.getInstance();
+                                        if (mc != null && mc.getResourcePackRepository() != null) {
+                                            mc.getResourcePackRepository().reload();
+                                            Thread.sleep(500);
+                                            
+                                            if (mc.getResourcePackRepository().getPack(packId) != null) {
+                                                java.util.List<String> currentPacks = new java.util.ArrayList<>(mc.options.resourcePacks);
+                                                if (currentPacks.contains(packId)) {
+                                                    LOGGER.info("Resource pack verified after regeneration, reloading...");
+                                                    
+                                                    // 尝试直接加载资源包
+                                                    try {
+                                                        var packSelection = new java.util.ArrayList<net.minecraft.server.packs.repository.Pack>();
+                                                        for (String enabledPackId : currentPacks) {
+                                                            var pack = mc.getResourcePackRepository().getPack(enabledPackId);
+                                                            if (pack != null) {
+                                                                packSelection.add(pack);
+                                                            }
+                                                        }
+                                                        mc.getResourcePackRepository().setSelected(packSelection.stream().map(pack -> pack.getId()).toList());
+                                                        
+                                                        // 选中完成后立即重新加载资源包
+                                                        mc.reloadResourcePacks();
+                                                        
+                                                        LOGGER.info("Resource pack directly applied after regeneration");
+                                                    } catch (Exception e) {
+                                                        LOGGER.warn("Direct loading failed, using reloadResourcePacks()", e);
+                                                        mc.reloadResourcePacks();
+                                                    }
+                                                    LOGGER.info("Resource pack reloaded successfully after regeneration with delay");
+                                                } else {
+                                                    LOGGER.warn("Resource pack not in enabled list after regeneration");
+                                                }
+                                            } else {
+                                                LOGGER.warn("Resource pack not found in repository after regeneration");
+                                            }
+                                        }
+                                    } catch (Exception e) {
+                                        LOGGER.error("Error during delayed reload after regeneration", e);
+                                    }
+                                }).start();
                             }
                         }
                         return;
@@ -457,8 +900,20 @@ public class Extendedblocks {
                     try {
                         Thread.sleep(100);
                         if (isResourcePackGenerated()) {
-                            LOGGER.info("Resource pack generation completed, attempting to enable...");
-                            enableGeneratedResourcePack();
+                            LOGGER.info("Resource pack generation completed, verifying files...");
+                            
+                            // 额外等待确保所有文件都已写入磁盘
+                            Thread.sleep(1000);
+                            
+                            // 验证关键文件是否真正存在
+                            Path packMetaFile = Paths.get("resourcepacks/ExtendedBlocks_Generated/pack.mcmeta");
+                            if (Files.exists(packMetaFile)) {
+                                LOGGER.info("Resource pack files verified, attempting to enable...");
+                                enableGeneratedResourcePack();
+                            } else {
+                                LOGGER.warn("Resource pack files not yet written, continuing to wait...");
+                                continue; // 继续等待
+                            }
                             return;
                         }
                     } catch (InterruptedException e) {
@@ -532,6 +987,12 @@ public class Extendedblocks {
                 if (!currentConfigHash.equals(savedVersion)) {
                     LOGGER.info("Resource pack configuration changed, will regenerate with proper translations...");
                     
+                    // 检查是否启用了自动生成功能
+                    if (!Config.autoGenerateResourcePack) {
+                        LOGGER.info("Automatic resource pack generation is disabled in config, skipping regeneration");
+                        return;
+                    }
+                    
                     // 触发资源包重新生成（在世界加载后，翻译系统可用）
                     LOGGER.info("Regenerating resource pack with full client context...");
                     markResourcePackGenerationStarted();
@@ -573,8 +1034,20 @@ public class Extendedblocks {
                     try {
                         Thread.sleep(100);
                         if (isResourcePackGenerated()) {
-                            LOGGER.info("Resource pack generation completed, applying and reloading...");
-                            applyResourcePackAndReload();
+                            LOGGER.info("Resource pack generation completed, verifying files before applying...");
+                            
+                            // 额外等待确保所有文件都已写入磁盘
+                            Thread.sleep(1000);
+                            
+                            // 验证关键文件是否真正存在
+                            Path packMetaFile = Paths.get("resourcepacks/ExtendedBlocks_Generated/pack.mcmeta");
+                            if (Files.exists(packMetaFile)) {
+                                LOGGER.info("Resource pack files verified, applying and reloading...");
+                                applyResourcePackAndReload();
+                            } else {
+                                LOGGER.warn("Resource pack files not yet written, continuing to wait...");
+                                continue; // 继续等待
+                            }
                             return;
                         }
                     } catch (InterruptedException e) {
@@ -630,9 +1103,51 @@ public class Extendedblocks {
                             // 删除标记文件，避免重复启用
                             Files.deleteIfExists(enableFlagFile);
                             
-                            // 重新加载资源包
-                            minecraft.reloadResourcePacks();
-                            LOGGER.info("Resource pack reloaded successfully");
+                            // 延迟重新加载资源包以确保配置生效
+                            new Thread(() -> {
+                                try {
+                                    Thread.sleep(1000); // 增加等待时间确保配置完全保存
+                                    
+                                    // 验证资源包配置后再重新加载
+                                    Minecraft mc = Minecraft.getInstance();
+                                    if (mc != null && mc.getResourcePackRepository() != null) {
+                                        mc.getResourcePackRepository().reload();
+                                        Thread.sleep(500);
+                                        
+                                        if (mc.getResourcePackRepository().getPack(packId) != null) {
+                                            java.util.List<String> currentPacks = new java.util.ArrayList<>(mc.options.resourcePacks);
+                                            if (currentPacks.contains(packId)) {
+                                                LOGGER.info("Resource pack verified after game load, reloading...");
+                                                
+                                                // 尝试直接加载资源包
+                                                try {
+                                                    var packSelection = new java.util.ArrayList<net.minecraft.server.packs.repository.Pack>();
+                                                    for (String enabledPackId : currentPacks) {
+                                                        var pack = mc.getResourcePackRepository().getPack(enabledPackId);
+                                                        if (pack != null) {
+                                                            packSelection.add(pack);
+                                                        }
+                                                    }
+                                                    mc.getResourcePackRepository().setSelected(packSelection.stream().map(pack -> pack.getId()).toList());
+                                                    
+                                                    // 选中完成后立即重新加载资源包
+                                                    mc.reloadResourcePacks();
+                                                    
+                                                    LOGGER.info("Resource pack directly applied after game load");
+                                                } catch (Exception e) {
+                                                    LOGGER.warn("Direct loading failed, using reloadResourcePacks()", e);
+                                                    mc.reloadResourcePacks();
+                                                }
+                                                LOGGER.info("Resource pack reloaded successfully after game load");
+                                            } else {
+                                                LOGGER.warn("Resource pack not in enabled list after game load");
+                                            }
+                                        }
+                                    }
+                                } catch (Exception e) {
+                                    LOGGER.error("Error during delayed reload after game load", e);
+                                }
+                            }).start();
                         } else {
                             // 如果已经启用，删除标记文件
                             Files.deleteIfExists(enableFlagFile);

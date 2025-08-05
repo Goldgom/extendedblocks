@@ -40,6 +40,8 @@ public class ItemInfoCommands {
                 .then(Commands.literal("regenerate")
                         .requires(source -> source.hasPermission(2)) // 需要操作员权限
                         .executes(ItemInfoCommands::regeneratePacks))
+                .then(Commands.literal("reload")
+                        .executes(ItemInfoCommands::reloadResourcePack))
         );
     }
     
@@ -196,6 +198,12 @@ public class ItemInfoCommands {
             CommandSourceStack source = context.getSource();
             
             source.sendSuccess(() -> Component.literal("§e正在重新生成资源包和数据包..."), true);
+            
+            // 检查自动生成配置状态并提醒用户
+            if (!org.goldgomtech.extendedblocks.Config.autoGenerateResourcePack) {
+                source.sendSuccess(() -> Component.literal("§7注意：自动生成功能已禁用，但手动生成仍将执行"), false);
+            }
+            
             Extendedblocks.LOGGER.info("Manual regeneration of packs requested by: {}", source.getTextName());
             
             // 在新线程中执行生成，避免阻塞主线程
@@ -221,6 +229,51 @@ public class ItemInfoCommands {
         } catch (Exception e) {
             context.getSource().sendFailure(Component.literal("§c重新生成命令执行失败"));
             Extendedblocks.LOGGER.error("Error executing regenerate command", e);
+            return 0;
+        }
+    }
+    
+    /**
+     * 重新加载资源包
+     * 命令: /extendedblocks reload
+     */
+    @OnlyIn(Dist.CLIENT)
+    private static int reloadResourcePack(CommandContext<CommandSourceStack> context) {
+        try {
+            CommandSourceStack source = context.getSource();
+            
+            // 检查是否在客户端执行
+            if (!(source.getEntity() instanceof Player)) {
+                source.sendFailure(Component.literal("§c此命令只能由玩家执行"));
+                return 0;
+            }
+            
+            source.sendSuccess(() -> Component.literal("§e正在重新加载资源包..."), false);
+            Extendedblocks.LOGGER.info("Manual resource pack reload requested by: {}", source.getTextName());
+            
+            // 在客户端线程中执行资源包重新加载
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft == null) {
+                source.sendFailure(Component.literal("§c无法获取Minecraft实例"));
+                return 0;
+            }
+            
+            minecraft.execute(() -> {
+                try {
+                    // 调用现有的资源包启用和重新加载方法
+                    Extendedblocks.enableAndReloadResourcePack();
+                    source.sendSuccess(() -> Component.literal("§a资源包重新加载完成！"), false);
+                    source.sendSuccess(() -> Component.literal("§7如果资源包没有正确加载，请检查 resourcepacks 文件夹"), false);
+                } catch (Exception e) {
+                    source.sendFailure(Component.literal("§c资源包重新加载失败: " + e.getMessage()));
+                    Extendedblocks.LOGGER.error("Failed to reload resource pack", e);
+                }
+            });
+            
+            return 1;
+        } catch (Exception e) {
+            context.getSource().sendFailure(Component.literal("§c重新加载命令执行失败"));
+            Extendedblocks.LOGGER.error("Error executing reload command", e);
             return 0;
         }
     }
