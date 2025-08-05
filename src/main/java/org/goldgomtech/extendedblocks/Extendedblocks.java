@@ -4,6 +4,8 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
@@ -35,12 +37,15 @@ import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
 import org.goldgomtech.extendedblocks.command.ItemInfoCommands;
 import org.goldgomtech.extendedblocks.registry.DynamicBlockRegistry;
-import org.goldgomtech.extendedblocks.resourcepack.RuntimeResourcePackGenerator;
+import org.goldgomtech.extendedblocks.generator.DataAndResourcePackGenerator;
+import org.goldgomtech.extendedblocks.client.ClientRenderLayerHandler;
 import org.slf4j.Logger;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+
+import static org.goldgomtech.extendedblocks.generator.DataAndResourcePackGenerator.generateConfigHash;
 
 // The value here should match an entry in the META-INF/mods.toml file
 @Mod(Extendedblocks.MODID)
@@ -62,9 +67,10 @@ public class Extendedblocks {
     // Create a Deferred Register to hold CreativeModeTabs which will all be registered under the "extendedblocks" namespace
     public static final DeferredRegister<CreativeModeTab> CREATIVE_MODE_TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MODID);
 
-    // Creates a creative tab with the id "extendedblocks:example_tab" for the extended blocks
-    public static final RegistryObject<CreativeModeTab> EXAMPLE_TAB = CREATIVE_MODE_TABS.register("example_tab", () -> CreativeModeTab.builder()
+    // Creates a creative tab with the id "extendedblocks:extendedblocks" for the extended blocks
+    public static final RegistryObject<CreativeModeTab> EXTENDEDBLOCKS_TAB = CREATIVE_MODE_TABS.register("extendedblocks", () -> CreativeModeTab.builder()
             .withTabsBefore(CreativeModeTabs.COMBAT)
+            .title(Component.literal("Extended Blocks"))
             .icon(() -> {
                 // 使用第一个可用的半砖作为图标，如果没有则使用石头
                 var slabItems = DynamicBlockRegistry.getAllSlabItems();
@@ -77,6 +83,13 @@ public class Extendedblocks {
                 // 添加所有动态注册的扩展方块到创造模式标签页
                 DynamicBlockRegistry.getAllSlabItems().values().forEach(item -> output.accept(item.get()));
                 DynamicBlockRegistry.getAllStairItems().values().forEach(item -> output.accept(item.get()));
+                DynamicBlockRegistry.getAllWallItems().values().forEach(item -> output.accept(item.get()));
+                DynamicBlockRegistry.getAllFenceItems().values().forEach(item -> output.accept(item.get()));
+                DynamicBlockRegistry.getAllFenceGateItems().values().forEach(item -> output.accept(item.get()));
+                DynamicBlockRegistry.getAllPressurePlateItems().values().forEach(item -> output.accept(item.get()));
+                DynamicBlockRegistry.getAllIronBarItems().values().forEach(item -> output.accept(item.get()));
+                DynamicBlockRegistry.getAllButtonItems().values().forEach(item -> output.accept(item.get()));
+                DynamicBlockRegistry.getAllTrapdoorItems().values().forEach(item -> output.accept(item.get()));
             }).build());
 
     public Extendedblocks() {
@@ -151,12 +164,13 @@ public class Extendedblocks {
         // 调试：检查配置中的方块是否在注册表中
         org.goldgomtech.extendedblocks.config.BlockConfigManager.debugBlockAvailability();
         
-        // 在模组设置完成后生成运行时资源包
+        // 在模组设置完成后生成运行时资源包和数据包
         event.enqueueWork(() -> {
-            LOGGER.info("Starting to generate runtime resource pack...");
+            LOGGER.info("Starting to generate runtime resource pack and datapack...");
             markResourcePackGenerationStarted();
-            RuntimeResourcePackGenerator.generateResourcePack();
+            DataAndResourcePackGenerator.generateAllPacks();
         });
+        
     }
 
     // Add the extended blocks to the building blocks tab
@@ -166,6 +180,13 @@ public class Extendedblocks {
             // 将所有动态注册的扩展方块添加到建筑方块标签页
             DynamicBlockRegistry.getAllSlabItems().values().forEach(item -> event.accept(item.get()));
             DynamicBlockRegistry.getAllStairItems().values().forEach(item -> event.accept(item.get()));
+            DynamicBlockRegistry.getAllWallItems().values().forEach(item -> event.accept(item.get()));
+            DynamicBlockRegistry.getAllFenceItems().values().forEach(item -> event.accept(item.get()));
+            DynamicBlockRegistry.getAllFenceGateItems().values().forEach(item -> event.accept(item.get()));
+            DynamicBlockRegistry.getAllPressurePlateItems().values().forEach(item -> event.accept(item.get()));
+            DynamicBlockRegistry.getAllIronBarItems().values().forEach(item -> event.accept(item.get()));
+            DynamicBlockRegistry.getAllButtonItems().values().forEach(item -> event.accept(item.get()));
+            DynamicBlockRegistry.getAllTrapdoorItems().values().forEach(item -> event.accept(item.get()));
         }
     }
     // You can use SubscribeEvent and let the Event Bus discover methods to call
@@ -193,8 +214,21 @@ public class Extendedblocks {
             LOGGER.info("HELLO FROM CLIENT SETUP");
             LOGGER.info("MINECRAFT NAME >> {}", Minecraft.getInstance().getUser().getName());
             
-            // 客户端设置完成，资源包应用将在游戏世界加载完成后进行
-            LOGGER.info("Client setup completed, resource pack will be applied after world loading");
+            // 设置扩展方块的渲染层
+            event.enqueueWork(() -> {
+                // 延迟设置渲染层，确保所有方块都已注册
+                new Thread(() -> {
+                    try {
+                        Thread.sleep(1000); // 等待1秒确保方块注册完成
+                        ClientRenderLayerHandler.setupRenderLayers();
+                    } catch (Exception e) {
+                        LOGGER.error("Failed to setup render layers", e);
+                    }
+                }).start();
+            });
+            
+            // 客户端设置完成，资源包版本检查和应用将在玩家加入世界后进行
+            LOGGER.info("Client setup completed, resource pack version check will be performed after world loading");
         }
         
         /**
@@ -256,6 +290,145 @@ public class Extendedblocks {
         }
         
         /**
+         * 检查资源包是否需要更新并重新加载
+         */
+        private static void checkAndReloadResourcePackIfNeeded() {
+            try {
+                Path packDir = Paths.get("resourcepacks/ExtendedBlocks_Generated");
+                Path versionFile = packDir.resolve(".version");
+                Path packMetaFile = packDir.resolve("pack.mcmeta");
+                
+                // 如果资源包目录不存在，跳过检查
+                if (!Files.exists(packDir) || !Files.exists(packMetaFile)) {
+                    LOGGER.info("Generated resource pack not found, skipping version check");
+                    return;
+                }
+                
+                // 生成当前配置的版本哈希
+                String currentConfigHash = generateConfigHash();
+                
+                // 读取已保存的版本
+                String savedVersion = "";
+                if (Files.exists(versionFile)) {
+                    savedVersion = Files.readString(versionFile).trim();
+                }
+                
+                LOGGER.info("Current config hash: {}, Saved version: {}", currentConfigHash, savedVersion);
+                
+                // 如果版本不匹配，需要重新生成和加载资源包
+                if (!currentConfigHash.equals(savedVersion)) {
+                    LOGGER.info("Resource pack configuration changed, reloading...");
+                    
+                    // 触发资源包重新生成
+                    new Thread(() -> {
+                        try {
+                            Thread.sleep(1000); // 等待1秒确保游戏完全加载
+                            LOGGER.info("Regenerating resource pack due to configuration changes...");
+                            markResourcePackGenerationStarted();
+                            DataAndResourcePackGenerator.generateAllPacks();
+                            
+                            // 等待生成完成后重新加载
+                            waitForResourcePackGenerationAndReload();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }).start();
+                } else {
+                    LOGGER.info("Resource pack is up to date, no reload needed");
+                    
+                    // 检查资源包是否已启用，如果没有则启用
+                    Minecraft minecraft = Minecraft.getInstance();
+                    if (minecraft.getResourcePackRepository() != null) {
+                        minecraft.getResourcePackRepository().reload();
+                        String packId = "file/ExtendedBlocks_Generated";
+                        
+                        if (minecraft.getResourcePackRepository().getPack(packId) != null) {
+                            java.util.List<String> selectedPacks = new java.util.ArrayList<>(minecraft.options.resourcePacks);
+                            if (!selectedPacks.contains(packId)) {
+                                selectedPacks.add(packId);
+                                minecraft.options.resourcePacks = selectedPacks;
+                                minecraft.options.save();
+                                minecraft.reloadResourcePacks();
+                                LOGGER.info("Re-enabled existing resource pack: {}", packId);
+                            }
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                LOGGER.error("Error occurred while checking resource pack version", e);
+            }
+        }
+        
+        /**
+         * 生成配置哈希值用于版本比较
+         */
+        private static String generateConfigHash() {
+            try {
+                StringBuilder configData = new StringBuilder();
+                
+                // 添加所有配置数据
+                configData.append("slabs:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getSlabBlocks().toString());
+                configData.append("stairs:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getStairBlocks().toString());
+                configData.append("walls:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getWallBlocks().toString());
+                configData.append("fences:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getFenceBlocks().toString());
+                configData.append("fence_gates:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getFenceGateBlocks().toString());
+                configData.append("pressure_plates:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getPressurePlateBlocks().toString());
+                configData.append("iron_bars:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getIronBarBlocks().toString());
+                configData.append("buttons:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getButtonBlocks().toString());
+                configData.append("trapdoors:").append(org.goldgomtech.extendedblocks.config.BlockConfigManager.getTrapdoorBlocks().toString());
+                
+                // 添加配置选项
+                configData.append("auto_enable:").append(Config.autoEnableResourcePack);
+                configData.append("auto_copy_datapack:").append(Config.autoCopyDatapackToWorlds);
+                
+                // 计算哈希值
+                String data = configData.toString();
+                return String.valueOf(data.hashCode());
+            } catch (Exception e) {
+                LOGGER.error("Error generating config hash", e);
+                return "error";
+            }
+        }
+        
+        /**
+         * 等待资源包生成完成然后重新加载
+         */
+        private static void waitForResourcePackGenerationAndReload() {
+            // 等待资源包生成完成
+            for (int i = 0; i < 300; i++) { // 最多等待30秒
+                try {
+                    Thread.sleep(100);
+                    if (isResourcePackGenerated()) {
+                        LOGGER.info("Resource pack regeneration completed, reloading...");
+                        
+                        // 重新加载资源包
+                        Minecraft minecraft = Minecraft.getInstance();
+                        if (minecraft.getResourcePackRepository() != null) {
+                            minecraft.getResourcePackRepository().reload();
+                            String packId = "file/ExtendedBlocks_Generated";
+                            
+                            if (minecraft.getResourcePackRepository().getPack(packId) != null) {
+                                java.util.List<String> selectedPacks = new java.util.ArrayList<>(minecraft.options.resourcePacks);
+                                if (!selectedPacks.contains(packId)) {
+                                    selectedPacks.add(packId);
+                                }
+                                minecraft.options.resourcePacks = selectedPacks;
+                                minecraft.options.save();
+                                minecraft.reloadResourcePacks();
+                                LOGGER.info("Resource pack reloaded successfully after regeneration");
+                            }
+                        }
+                        return;
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+            LOGGER.warn("Timeout waiting for resource pack regeneration to complete");
+        }
+        
+        /**
          * 等待资源包生成完成，然后启用
          */
         private static void waitForResourcePackAndEnable() {
@@ -308,19 +481,66 @@ public class Extendedblocks {
         
         @SubscribeEvent
         public static void onPlayerJoinWorld(ClientPlayerNetworkEvent.LoggingIn event) {
-            // 在玩家加入世界时应用资源包（游戏完全加载后）
+            // 在玩家加入世界时检查资源包版本并应用资源包（游戏完全加载后）
             if (!resourcePackApplied) {
-                LOGGER.info("Player joined world, applying resource pack...");
+                LOGGER.info("Player joined world, checking resource pack version and applying...");
                 // 延迟一点时间确保游戏完全加载
                 new Thread(() -> {
                     try {
                         Thread.sleep(2000); // 等待2秒确保游戏完全加载
+                        
+                        // 首先检查资源包版本
+                        checkAndReloadResourcePackIfNeededOnWorldLoad();
+                        
+                        // 然后等待并应用资源包
                         waitForResourcePackAndApplyOnGameLoad();
                         resourcePackApplied = true;
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
                 }).start();
+            }
+        }
+        
+        /**
+         * 在世界加载后检查资源包是否需要更新并重新加载
+         */
+        private static void checkAndReloadResourcePackIfNeededOnWorldLoad() {
+            try {
+                Path packDir = Paths.get("resourcepacks/ExtendedBlocks_Generated");
+                Path versionFile = packDir.resolve(".version");
+                Path packMetaFile = packDir.resolve("pack.mcmeta");
+                
+                // 如果资源包目录不存在，跳过检查
+                if (!Files.exists(packDir) || !Files.exists(packMetaFile)) {
+                    LOGGER.info("Generated resource pack not found, will be created during normal generation");
+                    return;
+                }
+                
+                // 生成当前配置的版本哈希
+                String currentConfigHash = generateConfigHash();
+                
+                // 读取已保存的版本
+                String savedVersion = "";
+                if (Files.exists(versionFile)) {
+                    savedVersion = Files.readString(versionFile).trim();
+                }
+                
+                LOGGER.info("Current config hash: {}, Saved version: {}", currentConfigHash, savedVersion);
+                
+                // 如果版本不匹配，需要重新生成和加载资源包
+                if (!currentConfigHash.equals(savedVersion)) {
+                    LOGGER.info("Resource pack configuration changed, will regenerate with proper translations...");
+                    
+                    // 触发资源包重新生成（在世界加载后，翻译系统可用）
+                    LOGGER.info("Regenerating resource pack with full client context...");
+                    markResourcePackGenerationStarted();
+                    DataAndResourcePackGenerator.generateAllPacks();
+                } else {
+                    LOGGER.info("Resource pack is up to date, no regeneration needed");
+                }
+            } catch (Exception e) {
+                LOGGER.error("Error occurred while checking resource pack version on world load", e);
             }
         }
         

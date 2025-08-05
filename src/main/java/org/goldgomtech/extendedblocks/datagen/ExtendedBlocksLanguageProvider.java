@@ -21,7 +21,7 @@ public class ExtendedBlocksLanguageProvider extends LanguageProvider {
     protected void addTranslations() {
         // 基础翻译
         add("item.extendedblocks.example_item", "示例物品");
-        add("itemGroup.extendedblocks.example_tab", "扩展方块");
+        add("itemGroup.extendedblocks.extendedblocks", "扩展方块");
         
         // 为配置中的方块自动生成翻译
         generateDynamicTranslations();
